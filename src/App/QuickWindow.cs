@@ -1,69 +1,78 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Windows.Forms;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace DiscordVideoConverter
 {
-    // Small progress window for Send To / right-click "quick convert": converts straight away with the
-    // saved settings. More files can arrive while it runs (multi-select in Explorer) and are queued.
-    public class QuickForm : Form
+    // Small progress window for "quick convert" (Send to / right-click menu / file manager scripts): converts
+    // straight away with the saved settings. More files can arrive while it runs (multi-select) and are queued.
+    public class QuickWindow : Window
     {
         public readonly List<string> Files = new List<string>();
         public readonly List<string> Outputs = new List<string>();
         public readonly List<string> Errors = new List<string>();
         public volatile int Index;
         public bool Running, Finished;
-        public Label TitleLabel, StatusLabel;
+        public TextBlock TitleLabel, StatusLabel;
         public ProgressBar Bar;
         public Button Btn;
         public Action OnClosedHook;
         public int AutoCloseMs = 3500;
         readonly Settings s;
         readonly CancelFlag cancel = new CancelFlag();
-        System.Windows.Forms.Timer closeTimer;
+        DispatcherTimer closeTimer;
+        bool closed;
 
-        public QuickForm(IEnumerable<string> files)
+        public QuickWindow() : this(new string[0]) { }
+
+        public QuickWindow(IEnumerable<string> files)
         {
             s = SettingsStore.Load();
-            Text = AppInfo.Name + " – quick";
-            Font = Theme.Ui(9.75f);
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(460, 150);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Theme.Bg;
-            ForeColor = Theme.Fg;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-            var card = new Panel { Location = new Point(10, 10), Size = new Size(440, 130), BackColor = Theme.Card };
-            TitleLabel = Theme.Label("Preparing…", Theme.Fg, 11);
-            TitleLabel.Font = Theme.Bold(11);
-            TitleLabel.AutoSize = false;
-            TitleLabel.AutoEllipsis = true;
-            TitleLabel.SetBounds(14, 12, 412, 24);
-            Bar = new ProgressBar { Maximum = 1000 };
-            Bar.SetBounds(14, 46, 412, 10);
-            StatusLabel = Theme.Label("", Theme.Dim, 9);
-            StatusLabel.AutoSize = false;
-            StatusLabel.SetBounds(14, 66, 310, 56);
-            Btn = Theme.Button("Cancel", Theme.Field);
-            Btn.AutoSize = false;
-            Btn.SetBounds(334, 80, 92, 32);
+            Skin.Window(this, AppInfo.Name + " – quick");
+            Width = 460;
+            Height = 160;
+            CanResize = false;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+            TitleLabel = Skin.Label("Preparing…", Skin.Fg, Skin.Big, true);
+            TitleLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+            Grid.SetColumnSpan(TitleLabel, 2);
+            g.Children.Add(TitleLabel);
+            Bar = new ProgressBar { Minimum = 0, Maximum = 1000, Height = 10, MinHeight = 10, Margin = new Thickness(3, 8) };
+            Grid.SetRow(Bar, 1);
+            Grid.SetColumnSpan(Bar, 2);
+            g.Children.Add(Bar);
+            StatusLabel = Skin.Label("", Skin.Dim, 12);
+            StatusLabel.TextWrapping = TextWrapping.Wrap;
+            StatusLabel.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetRow(StatusLabel, 2);
+            g.Children.Add(StatusLabel);
+            Btn = Skin.Button("Cancel");
+            Btn.MinWidth = 92;
+            Btn.VerticalAlignment = VerticalAlignment.Bottom;
             Btn.Click += delegate { CancelOrClose(); };
-            card.Controls.AddRange(new Control[] { TitleLabel, Bar, StatusLabel, Btn });
-            Controls.Add(card);
-            FormClosing += delegate
+            Grid.SetRow(Btn, 2);
+            Grid.SetColumn(Btn, 1);
+            g.Children.Add(Btn);
+            var card = Skin.CardOf(g);
+            card.Margin = new Thickness(10);
+            card.Padding = new Thickness(12, 10);
+            Content = card;
+            Closing += delegate
             {
+                closed = true;
                 cancel.Cancel();
-                if (OnClosedHook != null) OnClosedHook();
+                OnClosedHook?.Invoke();
             };
             Receive(files.ToArray());
-            if (Files.Count == 0) Finish("No video files were given.", Theme.Bad, false);
+            if (Files.Count == 0) Finish("No video files were given.", Skin.Bad, false);
         }
 
         public void Receive(string[] files)
@@ -79,8 +88,8 @@ namespace DiscordVideoConverter
                 if (closeTimer != null) { closeTimer.Stop(); closeTimer = null; }
                 Running = true;
                 Finished = false;
-                Btn.Text = "Cancel";
-                StatusLabel.ForeColor = Theme.Dim;
+                Btn.Content = "Cancel";
+                StatusLabel.Foreground = Skin.Brush(Skin.Dim);
                 new Thread(Work) { IsBackground = true }.Start();
             }
         }
@@ -97,7 +106,7 @@ namespace DiscordVideoConverter
             if (ffmpeg == null || ffprobe == null)
             {
                 Index = Files.Count;
-                Ui(delegate { Finish("ffmpeg not found. Run Setup.exe again to install it.", Theme.Bad, false); });
+                Ui(delegate { Finish("ffmpeg not found. " + Tools.InstallHint + ".", Skin.Bad, false); });
                 return;
             }
             while (Index < Files.Count && !cancel.IsCancelled)  // the list can grow while we work
@@ -114,8 +123,8 @@ namespace DiscordVideoConverter
                     else
                     {
                         EncodeResult r = Encoder.Encode(ffmpeg, path, info, 0, info.Duration, s,
-                            delegate(double p) { Ui(delegate { Bar.Value = (int)(1000 * (n + p) / Files.Count); }); },
-                            delegate(string m) { Ui(delegate { StatusLabel.Text = m; }); }, cancel);
+                            p => Ui(delegate { Bar.Value = (int)(1000 * (n + p) / Files.Count); }),
+                            m => Ui(delegate { StatusLabel.Text = m; }), cancel);
                         Outputs.Add(r.Output);
                     }
                 }
@@ -129,13 +138,13 @@ namespace DiscordVideoConverter
             }
             Ui(delegate
             {
-                bool copied = Outputs.Count > 0 && s.CopyClipboard && MainForm.CopyToClipboard(Outputs);
-                if (Outputs.Count > 0 && s.OpenFolder) MainForm.Reveal(Outputs[Outputs.Count - 1]);
-                if (Errors.Count > 0) Finish(string.Join("\n", Errors.ToArray()), Theme.Bad, false);
+                bool copied = Outputs.Count > 0 && s.CopyClipboard && Platform.CopyFiles(this, Outputs);
+                if (Outputs.Count > 0 && s.OpenFolder) Platform.Reveal(Outputs[Outputs.Count - 1]);
+                if (Errors.Count > 0) Finish(string.Join("\n", Errors), Skin.Bad, false);
                 else
                 {
-                    string sizes = string.Join(", ", Outputs.Select(o => Fmt.Size(new FileInfo(o).Length)).ToArray());
-                    Finish("✓ Done (" + sizes + ")" + (copied ? "; copied to clipboard, paste into Discord." : ""), Theme.Good, true);
+                    string sizes = string.Join(", ", Outputs.Select(o => Fmt.Size(new FileInfo(o).Length)));
+                    Finish("✓ Done (" + sizes + ")" + (copied ? "; copied to clipboard, paste into Discord." : ""), Skin.Good, true);
                 }
             });
         }
@@ -151,25 +160,21 @@ namespace DiscordVideoConverter
             Finished = true;
             Bar.Value = 1000;
             StatusLabel.Text = msg;
-            StatusLabel.ForeColor = color;
-            Btn.Text = "Close";
+            StatusLabel.Foreground = Skin.Brush(color);
+            Btn.Content = "Close";
             if (autoClose && AutoCloseMs > 0)
             {
-                closeTimer = new System.Windows.Forms.Timer { Interval = AutoCloseMs };
-                closeTimer.Tick += delegate { closeTimer.Stop(); Close(); };
+                closeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AutoCloseMs) };
+                closeTimer.Tick += delegate { closeTimer?.Stop(); Close(); };
                 closeTimer.Start();
             }
         }
 
         public void Ui(Action a)
         {
-            if (IsDisposed || Disposing) return;
-            try
-            {
-                if (InvokeRequired) BeginInvoke(a); else a();
-            }
-            catch (ObjectDisposedException) { }
-            catch (InvalidOperationException) { }
+            if (closed) return;
+            if (Dispatcher.UIThread.CheckAccess()) a();
+            else Dispatcher.UIThread.Post(() => { if (!closed) a(); });
         }
     }
 }

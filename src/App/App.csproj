@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Avalonia app (code-only UI). Published self-contained and single-file by build.bat / build.sh. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>DiscordVideoConverter</AssemblyName>
+    <AssemblyTitle>Discord Video Converter</AssemblyTitle>
+    <Description>Shrink videos for Discord</Description>
+    <ApplicationIcon>..\..\icon.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.csproj" />
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+    <EmbeddedResource Include="..\..\icon.png" LogicalName="icon.png" />
+  </ItemGroup>
+</Project>

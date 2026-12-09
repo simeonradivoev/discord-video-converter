@@ -1,10 +1,12 @@
 # Discord Video Converter
 
-A small Windows app that shrinks videos so they fit under Discord's upload limit (20 MB by default), with a preview, trimming and settings. It's a single native `.exe` that runs on the .NET Framework built into Windows, so the only other thing it needs is ffmpeg, and Setup installs that for you.
+A small app for **Windows, Linux and macOS** that shrinks videos so they fit under Discord's upload limit (20 MB by default), with a preview, trimming and settings. Each download is self-contained (nothing else to install except ffmpeg, and on Windows Setup installs that for you).
 
 ![Main window](docs/screenshot.png)
 
 ## Install
+
+### Windows
 
 Download **DiscordVideoConverter-x.y.z-Setup.exe** from the [Releases](../../releases) page (or build it yourself, see below) and run it. It:
 
@@ -21,9 +23,24 @@ Running Setup.exe again shows **Update** / **Uninstall**, remembers your choices
 
 If Windows shows "Windows protected your PC", click **More info → Run anyway**: the app isn't code-signed.
 
-Requirements: Windows 10 or 11 (.NET Framework 4.5+ is built in) and ffmpeg (installed by Setup).
+Requirements: Windows 10 or 11 (64-bit) and ffmpeg (installed by Setup). Setup itself runs on the .NET Framework built into Windows; the app brings its own .NET runtime.
 
 There's also a **portable** exe on the Releases page that runs without installing.
+
+### Linux
+
+Download **DiscordVideoConverter-x.y.z-linux-x64.tar.gz**, extract it and run `./install.sh` (no root needed). It installs to `~/.local/opt/discord-video-converter` and adds:
+
+- an app-menu entry and **Open With → Discord Video Converter** / **Discord quick convert** for videos
+- **Scripts → Discord quick convert / Open in Discord Video Converter** in the right-click menu of Nautilus (GNOME Files) and Nemo
+- a **Discord Video Converter** submenu in Dolphin's (KDE) right-click menu
+- the `discord-video-converter` command in `~/.local/bin`
+
+Install ffmpeg with your package manager (`sudo apt install ffmpeg`, `sudo dnf install ffmpeg`, `sudo pacman -S ffmpeg`). Remove everything with `~/.local/opt/discord-video-converter/uninstall.sh` (add `--purge` to delete your settings too). You can also just run `./discord-video-converter` from the extracted folder.
+
+### macOS
+
+Download **DiscordVideoConverter-x.y.z-osx-arm64.zip** (Apple Silicon) or **-osx-x64.zip** (Intel), unzip it and drag **Discord Video Converter.app** to Applications. The app isn't notarized, so the first time **right-click it → Open → Open** (or allow it under System Settings → Privacy & Security). Install ffmpeg with [Homebrew](https://brew.sh): `brew install ffmpeg`. Videos can be opened with Finder's **Open With** or by dropping them on the Dock icon. Requires macOS 12 or newer.
 
 ## Using it
 
@@ -81,48 +98,49 @@ On detailed footage VP9 at the 10 MB rate beats H.264 at the 20 MB rate; on grai
 
 ## Files and logs
 
-- Settings: `%APPDATA%\DiscordVideoConverter\settings.json` (same file the older Python version used, so settings carry over)
-- Errors: `error.log` in the install folder
+- Settings: `%APPDATA%\DiscordVideoConverter\settings.json` on Windows (same file the older Python version used, so settings carry over), `~/.config/DiscordVideoConverter/settings.json` on Linux and macOS
+- Errors: `error.log` in the app's folder if it's writable, otherwise next to the settings
 - Uninstall: Settings → Apps, or `Setup.exe` → Uninstall. Only the files Setup installed are removed; you can choose to delete your settings too.
 
 ## Troubleshooting
 
-- **"ffmpeg wasn't found"**: run Setup.exe again (it installs ffmpeg), or click Yes in the message and pick the folder that contains `ffmpeg.exe`.
+- **"ffmpeg wasn't found"**: on Windows run Setup.exe again (it installs ffmpeg); on Linux/macOS install it with your package manager / Homebrew. Or click *Choose folder…* in the message and pick the folder that contains ffmpeg and ffprobe. The app also looks in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`, since apps started from the Dock or menu don't get your shell's PATH.
 - **Right-click entry missing on Windows 11**: it's under *Show more options* (or Shift+right-click).
-- **Something went wrong**: check `error.log` in the install folder.
+- **Something went wrong**: check `error.log` (see above).
 - **"Windows protected your PC"**: the exes aren't code-signed; click **More info → Run anyway**.
 
 ## Building from source
 
-Everything builds with the C# compiler that ships with Windows; no Visual Studio, SDK or NuGet packages.
+The app is C# on .NET 8 with [Avalonia](https://avaloniaui.net) 11 for the UI (code only, no XAML), so you need the [.NET 8 SDK](https://dot.net). Setup.exe is still built with the C# compiler that ships with Windows (C# 5 / .NET Framework 4.5), so it runs on any Windows without downloads.
 
 ```
-build.bat        builds build\Discord Video Converter.exe and build\Setup.exe (with the app bundled inside)
-run_tests.bat    builds everything, then runs the test suite
+build.bat              Windows: build\Discord Video Converter.exe (single file) and build\Setup.exe (with the app bundled inside)
+run_tests.bat          Windows: build.bat, then the test suite
+./build.sh [rid]       Linux / macOS: build/publish/DiscordVideoConverter plus the .tar.gz (Linux) or .app .zip (macOS)
+tests/run_tests.sh     Linux / macOS: build.sh, then the test suite
 ```
 
-Build output goes to `build\` and isn't committed; release binaries are built by GitHub Actions.
-
-The code is C# 5 against .NET Framework 4.5 (what Windows' built-in `csc.exe` supports). Project layout:
+Build output goes to `build/` (and `bin/` / `obj/`) and isn't committed; release binaries are built by GitHub Actions. Project layout:
 
 ```
-src/Core.cs        settings, ffprobe, size/bitrate planning, two-pass encoding, single-instance handoff
-src/MainForm.cs    main window: file list, preview, trimming, settings, convert
-src/QuickForm.cs   quick-convert progress window
-src/Timeline.cs    seek bar with trim handles, and the dark theme
-src/Program.cs     entry point: arguments, single instance, error logging
+src/Core/          settings, ffprobe, size/bitrate planning, two-pass encoding, single-instance handoff (no UI)
+src/App/           Avalonia app: MainWindow (file list, preview, trimming, settings, convert), QuickWindow
+                   (quick-convert progress), Timeline (seek bar with trim handles), Skin (dark theme, dialogs),
+                   Platform (clipboard, show in folder, drag & drop per OS), Program (arguments, single instance)
 setup.cs           Setup.exe: ffmpeg install, files, shortcuts, Explorer menus, Apps & features, uninstall
-tests/Tests.cs     test suite (self-contained runner, no framework)
-tests/tools/       .NET API compatibility checker and install/uninstall harness used by the tests
-tests/run_tests.sh the same test run on Linux with mono (used for development)
-.github/workflows/ build + test on Windows, releases, commit-message check
-version.txt        current version (managed by release-please)
-build.bat, run_tests.bat, icon.ico, icon.png, docs/screenshot.png
+packaging/         Linux install.sh / uninstall.sh, macOS Info.plist
+tests/Tests.cs     test suite (self-contained runner, no framework; UI tests use Avalonia.Headless)
+tests/tools/       .NET Framework API checker and install/uninstall harness for Setup.exe
+.github/workflows/ build + test on Windows, Linux and macOS, releases, commit-message check
+Directory.Build.props  shared project settings; the version comes from version.txt (managed by release-please)
+build.bat, run_tests.bat, build.sh, icon.ico, icon.png, docs/screenshot.png
 ```
 
 ### Tests
 
-`run_tests.bat` (Windows) or `tests/run_tests.sh` (Linux + mono) runs ~60 tests: size presets and settings, bitrate/resolution planning, output names, number formatting on non-English Windows, real H.264 and VP9 encodes that must fit the limit, trimming, cancelling, the overshoot fallback, single-instance handoff, the UI (layout, presets, trimming, drag & drop, preview, converting), quick mode with several simultaneous launches, and Setup (builds with Windows' compiler, uses only .NET APIs that exist on Windows, install/update/uninstall). Every bug found so far has a regression test. Pass a name to run a subset, e.g. `run_tests.bat Encoding`. Tests use their own temporary settings folder and port, so they don't touch your settings or an open app.
+`run_tests.bat` (Windows) or `tests/run_tests.sh` (Linux / macOS) runs ~75 tests: size presets and settings (including files from the Python version), bitrate/resolution planning, output names, number formatting on non-English systems, real H.264 and VP9 encodes that must fit the limit, trimming, cancelling, the overshoot fallback, single-instance handoff, the UI through Avalonia's headless platform (layout, presets, trimming, keyboard, drag & drop, preview, converting, cancelling), quick mode with several simultaneous launches of the real app, Setup (builds with Windows' compiler, uses only .NET APIs that exist on Windows, install/update/uninstall under mono) and the Linux/macOS packaging. Every bug found so far has a regression test. Pass a name to run a subset, e.g. `run_tests.bat Encoding`. Tests use their own temporary settings folder and port, so they don't touch your settings or an open app.
+
+To look at the UI without a display: `dotnet tests/bin/Release/net8.0/Tests.dll --screenshot out.png [video] [--quick]` renders the real window to a PNG. That's how `docs/screenshot.png` is made: with two generated clips, e.g. `ffmpeg -f lavfi -i mandelbrot=size=1920x1080:rate=30 -f lavfi -i sine -t 12 -pix_fmt yuv420p mandelbrot.mp4` and `ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=60 -t 30 -pix_fmt yuv420p testsrc.mp4`, then `--screenshot docs/screenshot.png mandelbrot.mp4 testsrc.mp4`.
 
 ## Versions and releases
 
@@ -139,8 +157,8 @@ An optional scope is allowed: `fix(setup): ...`. Pull requests are checked for t
 
 How a release happens (`.github/workflows/release.yml`):
 
-1. Every push and pull request is built and tested on Windows (GitHub's `windows-latest`, with ffmpeg from Chocolatey). The build is attached to the run as an artifact.
+1. Every push and pull request is built and tested on Windows, Linux and macOS (GitHub's `windows-latest`, `ubuntu-latest` and `macos-latest`). The builds are attached to the run as artifacts.
 2. On the default branch, [release-please](https://github.com/googleapis/release-please) keeps a **release PR** open with the next version number and the new `CHANGELOG.md` entries.
-3. Merging that PR tags the version (`v2.1.0`), creates a GitHub Release with the changelog, and a Windows job builds and attaches `DiscordVideoConverter-<version>-Setup.exe` and `DiscordVideoConverter-<version>-portable.exe`.
+3. Merging that PR tags the version (`v2.1.0`), creates a GitHub Release with the changelog, and the publish jobs build and attach `DiscordVideoConverter-<version>-Setup.exe`, `-portable.exe`, `-linux-x64.tar.gz`, `-osx-arm64.zip` and `-osx-x64.zip`.
 
 `version.txt` and `CHANGELOG.md` are maintained by release-please; don't edit them by hand. One-time GitHub setting: **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"** must be on for the release PR.

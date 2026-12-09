@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Core logic, no UI: settings, ffprobe, planning, encoding, single instance. -->
+  <PropertyGroup>
+    <AssemblyName>DiscordVideoConverter.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

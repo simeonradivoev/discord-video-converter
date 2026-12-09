@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Discord Video Converter.app/Contents/Info.plist. build.sh replaces @VERSION@ with version.txt. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Discord Video Converter</string>
+    <key>CFBundleDisplayName</key>
+    <string>Discord Video Converter</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.discordvideoconverter</string>
+    <key>CFBundleExecutable</key>
+    <string>DiscordVideoConverter</string>
+    <key>CFBundleIconFile</key>
+    <string>icon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.video</string>
+    <!-- "Open With" in Finder and dropping videos on the Dock icon -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Video</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.movie</string>
+                <string>public.mpeg-4</string>
+                <string>com.apple.quicktime-movie</string>
+                <string>org.webmproject.webm</string>
+                <string>org.matroska.mkv</string>
+                <string>com.compuserve.gif</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

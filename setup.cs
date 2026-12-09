@@ -445,7 +445,7 @@ class SetupForm : Form
         Controls.Add(new Label { Text = "Version " + Installer.Version + "  ·  installs for you only, no admin needed",
                                  Location = new Point(86, 52), AutoSize = true, ForeColor = Dim });
 
-        // requirements card: only ffmpeg (the app itself runs on the .NET Framework built into Windows)
+        // requirements card: only ffmpeg (the app is self-contained: it brings its own .NET runtime)
         Panel req = CardPanel(24, 90, 512, 78, "Requirements");
         ffMark = new Label { Location = new Point(14, 38), Size = new Size(22, 24), Text = "•", ForeColor = Dim,
                              Font = new Font("Segoe UI Symbol", 11f, FontStyle.Bold) };

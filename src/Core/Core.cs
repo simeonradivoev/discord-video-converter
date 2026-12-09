@@ -1,24 +1,35 @@
 ﻿// Discord Video Converter - core logic (no UI): settings, ffprobe, planning, encoding, single instance.
-// C# 5 / .NET Framework 4.5 so it builds with the compiler that ships with Windows (see build.bat).
+// Runs on Windows, Linux and macOS (.NET 8); the UI lives in src/App.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace DiscordVideoConverter
 {
+    // The version comes from version.txt via Directory.Build.props (assembly informational version).
+    public static class BuildInfo
+    {
+        public static readonly string Version =
+            typeof(BuildInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+    }
+
     public static class AppInfo
     {
         public const string Name = "Discord Video Converter";
-        public const string Version = BuildInfo.Version;  // from version.txt (see build.bat)
-        public static readonly bool IsWindows = Environment.OSVersion.Platform == PlatformID.Win32NT;
-        public static string AppDir { get { return AppDomain.CurrentDomain.BaseDirectory; } }
+        public static string Version => BuildInfo.Version;
+        public static readonly bool IsWindows = OperatingSystem.IsWindows();
+        public static readonly bool IsMac = OperatingSystem.IsMacOS();
+        public static readonly bool IsLinux = OperatingSystem.IsLinux();
+        public static string AppDir => AppContext.BaseDirectory;
     }
 
     // Numbers are always formatted with "." (Windows set to e.g. Bulgarian uses ","), so file names,
@@ -159,6 +170,37 @@ namespace DiscordVideoConverter
         }
     }
 
+    // JSON as plain objects: objects -> Dictionary<string, object>, arrays -> object[], numbers -> double.
+    public static class Json
+    {
+        public static object ToObject(JsonElement e)
+        {
+            switch (e.ValueKind)
+            {
+                case JsonValueKind.Object: return ToDict(e);
+                case JsonValueKind.Array: return e.EnumerateArray().Select(ToObject).ToArray();
+                case JsonValueKind.String: return e.GetString();
+                case JsonValueKind.Number: return e.GetDouble();
+                case JsonValueKind.True: return true;
+                case JsonValueKind.False: return false;
+                default: return null;
+            }
+        }
+
+        public static Dictionary<string, object> ToDict(JsonElement e)
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var p in e.EnumerateObject()) d[p.Name] = ToObject(p.Value);
+            return d;
+        }
+
+        public static object Parse(string text)
+        {
+            using var doc = JsonDocument.Parse(text);
+            return ToObject(doc.RootElement);
+        }
+    }
+
     public static class SettingsStore
     {
         public static string Dir
@@ -180,8 +222,9 @@ namespace DiscordVideoConverter
             try
             {
                 if (!File.Exists(FilePath)) return s.Resolve();
-                var d = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(FilePath, Encoding.UTF8)) as Dictionary<string, object>;
-                if (d == null) return s.Resolve();
+                using var doc = JsonDocument.Parse(File.ReadAllText(FilePath, Encoding.UTF8));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return s.Resolve();
+                var d = Json.ToDict(doc.RootElement);
                 s.SizePreset = Str(d, "size_preset", s.SizePreset);
                 s.CustomMb = Num(d, "custom_mb", s.CustomMb);
                 s.SafetyPct = Num(d, "safety_pct", s.SafetyPct);
@@ -226,7 +269,7 @@ namespace DiscordVideoConverter
                 d["ffmpeg_dir"] = s.FfmpegDir;
                 d["last_dir"] = s.LastDir;
                 Directory.CreateDirectory(Dir);
-                File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d), new UTF8Encoding(false));
+                File.WriteAllText(FilePath, JsonSerializer.Serialize(d, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
             }
             catch (Exception e)
             {
@@ -250,9 +293,6 @@ namespace DiscordVideoConverter
         {
             object v;
             if (!d.TryGetValue(k, out v) || v == null) return def;
-            if (v is int) return (int)v;
-            if (v is long) return (long)v;
-            if (v is decimal) return (double)(decimal)v;
             if (v is double) return (double)v;
             double parsed;
             return v is string && Fmt.TryParseNumber((string)v, out parsed) ? parsed : def;
@@ -295,7 +335,8 @@ namespace DiscordVideoConverter
 
         public static ProcessStartInfo Info(string file, IEnumerable<string> args)
         {
-            var psi = new ProcessStartInfo(file, Join(args));
+            var psi = new ProcessStartInfo(file);
+            foreach (string a in args) psi.ArgumentList.Add(a);  // quoted by .NET the same way on every OS
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
@@ -361,7 +402,29 @@ namespace DiscordVideoConverter
                 }
                 catch { }
             }
+            else
+            {
+                // GUI apps on macOS (and some Linux launchers) don't get the shell's PATH.
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                foreach (string d in new[] { "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/snap/bin",
+                                             "/opt/local/bin", Path.Combine(home, ".local", "bin"), Path.Combine(home, "bin") })
+                {
+                    string f = Path.Combine(d, exe);
+                    if (File.Exists(f)) return f;
+                }
+            }
             return null;
+        }
+
+        // What to tell the user when ffmpeg is missing.
+        public static string InstallHint
+        {
+            get
+            {
+                if (AppInfo.IsWindows) return "Run Setup.exe again to install it";
+                if (AppInfo.IsMac) return "Install it with Homebrew (brew install ffmpeg)";
+                return "Install it with your package manager (e.g. sudo apt install ffmpeg)";
+            }
         }
 
         public static string OnPath(string exe)
@@ -396,7 +459,9 @@ namespace DiscordVideoConverter
         public MediaInfo(string ffprobe, string path)
         {
             string json = Proc.CaptureText(ffprobe, new[] { "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path });
-            var data = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+            Dictionary<string, object> data;
+            try { data = Json.Parse(json) as Dictionary<string, object>; }
+            catch (JsonException) { data = null; }
             if (data == null) throw new Exception("ffprobe returned nothing for this file.");
             var streams = new List<Dictionary<string, object>>();
             object so;
@@ -806,7 +871,7 @@ namespace DiscordVideoConverter
 
         public static Instance Claim(int port, IList<string> files)
         {
-            byte[] payload = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(files));
+            byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(files.ToArray()));
             for (int i = 0; i < 15; i++)
             {
                 // Retried every round: right after a window closes, its last connection can hold the port briefly.
@@ -867,7 +932,7 @@ namespace DiscordVideoConverter
                         var buf = new byte[65536];
                         int r;
                         while ((r = ns.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, r);
-                        var arr = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(ms.ToArray())) as object[];
+                        var arr = Json.Parse(Encoding.UTF8.GetString(ms.ToArray())) as object[];
                         if (arr != null && !stopped)
                         {
                             var files = new List<string>();

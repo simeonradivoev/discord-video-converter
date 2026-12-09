@@ -1,0 +1,19 @@
+<Project>
+  <!-- Shared by src/Core, src/App and tests. The version comes from version.txt (owned by release-please). -->
+  <PropertyGroup>
+    <DvcVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.txt').Trim())</DvcVersion>
+    <Version>$(DvcVersion)</Version>
+    <AssemblyVersion>$(DvcVersion).0</AssemblyVersion>
+    <FileVersion>$(DvcVersion).0</FileVersion>
+    <InformationalVersion>$(DvcVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Discord Video Converter</Product>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>DiscordVideoConverter</RootNamespace>
+    <AvaloniaVersion>11.3.23</AvaloniaVersion>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>
